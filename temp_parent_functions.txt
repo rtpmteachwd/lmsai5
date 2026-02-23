@@ -1,0 +1,53 @@
+    }
+  };
+
+  const fetchParentAssignments = async () => {
+    try {
+      const token = localStorage.getItem('auth_token');
+      const response = await fetch('/api/admin/parent-assignments', {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const data = await response.json();
+      setParentAssignments(data.assignments || []);
+    } catch (error) {
+      console.error('Failed to fetch parent assignments:', error);
+    }
+  };
+
+  const handleParentAssign = async () => {
+    if (!parentForm.studentId || !parentForm.parentId) {
+      alert('Please fill in all required fields');
+      return;
+    }
+
+    setParenting(true);
+    try {
+      const token = localStorage.getItem('auth_token');
+      const response = await fetch('/api/admin/parent-assignments', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(parentForm),
+      });
+
+      const result = await response.json();
+      setShowParentDialog(false);
+      setParentForm({ studentId: '', parentId: '' });
+
+      if (result.success) {
+        alert(result.message || 'Student assigned to parent successfully!');
+        await fetchParentAssignments();
+      } else {
+        alert(result.error || 'Failed to assign');
+      }
+    } catch (error) {
+      console.error('Failed to assign student to parent:', error);
+      alert('Failed to assign. Please try again.');
+    } finally {
+      setParenting(false);
+    }
+  };
+
+  const handleExport = () => {

@@ -1,0 +1,563 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER MANAGEMENT
+// ============================================
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  PARENT
+}
+
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  name              String
+  password          String
+  role              UserRole
+  avatar            String?
+  isVerified        Boolean  @default(false)
+  accessibilitySettings Json?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Relations based on role
+  studentProfile    StudentProfile?
+  teacherProfile    TeacherProfile?
+  parentProfile     ParentProfile?
+
+  // Relations
+  sessions          Session[]
+  sentMessages      Message[] @relation("MessageSender")
+  receivedMessages  Message[] @relation("MessageRecipient")
+  enrollmentsAsStudent  StudentEnrollment[] @relation("EnrollmentStudent")
+  enrollmentsAsTeacher  StudentEnrollment[] @relation("EnrollmentTeacher")
+  assignedInterventions Intervention[] @relation("InterventionStudent")
+  createdInterventions Intervention[] @relation("InterventionTeacher")
+  progressRecords   ProgressRecord[] @relation("UserProgress")
+  lessonViews       LessonView[]
+  feedbacks         Feedback[]
+  aiUsageLogs       AiUsageLog[]
+
+  // Student relations
+  lessonsAsStudent   Lesson[] @relation("LessonStudent")
+  assignmentsAsStudent Assignment[] @relation("AssignmentStudent")
+  submissions  Submission[]
+  quizAttemptsAsStudent QuizAttempt[] @relation("QuizAttemptStudent")
+
+  // Teacher relations
+  lessonsAsTeacher  Lesson[] @relation("LessonTeacher")
+  assignmentsAsTeacher  Assignment[] @relation("AssignmentTeacher")
+  quizzesAsTeacher  Quiz[] @relation("QuizTeacher")
+  attemptsAsTeacher  QuizAttempt[] @relation("QuizAttemptTeacher")
+  teachingAssignments TeacherSubjectGrade[]
+
+  // AssignmentStudent junction
+  assignmentAssignments AssignmentStudent[]
+}
+
+model StudentProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gradeLevel  String
+  section     String?
+  learningStyle   String?
+  interests       Json?
+  needs          String?
+  disabilityType  String?
+  parentContact   String?
+  medicalInfo     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TeacherProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjects    Json?
+  gradeLevels Json?
+  specialization String?
+  qualifications Json?
+  bio         String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ParentProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  childIds    Json?
+  contactInfo String?
+  preferences Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token       String   @unique
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+// =====================================================
+// TEACHER ENROLLMENT
+// =====================================================
+
+model StudentEnrollment {
+  id            String   @id @default(cuid())
+  studentId     String
+  student       User     @relation("EnrollmentStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  teacherId     String
+  teacher       User     @relation("EnrollmentTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  section       String
+  gradeLevel    String
+  status        String   @default("pending")
+  enrolledAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([teacherId])
+  @@index([section, gradeLevel])
+}
+
+// =====================================================
+// TEACHER SUBJECT & GRADE ASSIGNMENTS
+// =====================================================
+
+model TeacherSubjectGrade {
+  id            String   @id @default(cuid())
+  teacherId     String
+  teacher       User     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  subject       String
+  gradeLevel    String
+  isPrimary     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([teacherId])
+  @@index([subject])
+  @@index([gradeLevel])
+}
+
+// =====================================================
+// LEARNING CONTENT
+// =====================================================
+
+enum ContentDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum ContentType {
+  LESSON
+  ASSIGNMENT
+  QUIZ
+  RESOURCE
+}
+
+model Lesson {
+  id            String   @id @default(cuid())
+  title         String
+  description   String?
+  content       String
+  subject       String
+  gradeLevel    String
+  difficulty    ContentDifficulty @default(BEGINNER)
+  contentType   ContentType      @default(LESSON)
+  thumbnail     String?
+  createdBy     String
+  isPublished   Boolean          @default(false)
+  aiAdapted     Boolean          @default(false)
+  aiVersion     String?
+  order         Int              @default(0)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // Relations
+  sections      LessonSection[]
+  resources     Resource[]
+  assignments   Assignment[]
+  quizzes       Quiz[]
+  views         LessonView[]
+  progressRecords   ProgressRecord[]
+  aiUsageLogs       AiUsageLog[]
+  feedbacks         Feedback[]
+  interventions     Intervention[]
+  studentViewers    User[] @relation("LessonStudent")
+  creator           User   @relation("LessonTeacher", fields: [createdBy], references: [id])
+
+  @@index([subject, gradeLevel])
+  @@index([createdBy])
+}
+
+model LessonSection {
+  id          String   @id @default(cuid())
+  lessonId    String
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title       String
+  content     String
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([lessonId])
+}
+
+model Resource {
+  id          String   @id @default(cuid())
+  lessonId    String
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  type        String
+  url         String
+  size        Int?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([lessonId])
+}
+
+// =====================================================
+// ASSIGNMENTS & SUBMISSIONS
+// =====================================================
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  GRADED
+  LATE
+}
+
+model Assignment {
+  id                String   @id @default(cuid())
+  lessonId      String?
+  lesson        Lesson?       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title         String
+  description   String?
+  instructions  String?
+  maxScore      Float        @default(100)
+  dueDate       DateTime?
+  allowLate     Boolean      @default(true)
+  isPublished   Boolean          @default(false)
+  createdBy     String
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // Relations
+  submissions   Submission[]
+  assignmentStudents AssignmentStudent[]
+  assignedToStudents User[] @relation("AssignmentStudent")
+  creator       User   @relation("AssignmentTeacher", fields: [createdBy], references: [id])
+
+  @@index([lessonId])
+  @@index([createdBy])
+}
+
+model AssignmentStudent {
+  id            String   @id @default(cuid())
+  assignmentId  String
+  assignment    Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([assignmentId, studentId])
+  @@index([assignmentId])
+  @@index([studentId])
+}
+
+model Submission {
+  id                String   @id @default(cuid())
+  assignmentId  String?
+  assignment    Assignment?       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentId     String
+  student       User         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  content       String?
+  attachments   String?
+  status        SubmissionStatus      @default(DRAFT)
+  score         Float?
+  feedback      String?
+  submittedAt   DateTime?
+  gradedAt      DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([assignmentId])
+  @@index([studentId])
+}
+
+// =====================================================
+// QUIZZES & EXAMS
+// =====================================================
+
+enum QuizType {
+  QUIZ
+  EXAM
+}
+
+model Quiz {
+  id            String   @id @default(cuid())
+  lessonId      String?
+  lesson        Lesson?       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  title         String
+  description   String?
+  instructions  String?
+  quizType      QuizType     @default(QUIZ)
+  maxScore      Float        @default(100)
+  timeLimit     Int?
+  deadline      DateTime?
+  allowRetake    Boolean      @default(false)
+  isPublished   Boolean      @default(false)
+  randomizeOrder Boolean      @default(false)
+  createdById   String
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  // Relations
+  questions     QuizQuestion[]
+  attempts      QuizAttempt[]
+  creator       User   @relation("QuizTeacher", fields: [createdById], references: [id])
+
+  @@index([createdById])
+  @@index([lessonId])
+}
+
+model QuizQuestion {
+  id          String   @id @default(cuid())
+  quizId      String
+  quiz        Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  question    String
+  type        String
+  options     Json?
+  correctAnswer String?
+  points      Float    @default(1)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([quizId])
+}
+
+model QuizAttempt {
+  id          String   @id @default(cuid())
+  quizId      String
+  quiz        Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  studentId   String
+  student     User     @relation("QuizAttemptStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  grader      User?    @relation("QuizAttemptTeacher", fields: [graderId], references: [id])
+  graderId    String?
+  answers     Json?
+  score       Float?
+  passed      Boolean?
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([quizId])
+  @@index([studentId])
+}
+
+// =====================================================
+// ANALYTICS & PERFORMANCE
+// =====================================================
+
+model LessonView {
+  id          String   @id @default(cuid())
+  lessonId    String
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  viewTime    Int      @default(0)
+  completed   Boolean  @default(false)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([lessonId, userId])
+  @@index([userId])
+}
+
+model ProgressRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("UserProgress", fields: [userId], references: [id], onDelete: Cascade)
+  lessonId    String
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  percentage  Float    @default(0)
+  completed   Boolean  @default(false)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+  @@index([lessonId])
+}
+
+// =====================================================
+// AI USAGE LOGGING
+// =====================================================
+
+enum AiFeatureType {
+  ASR
+  TTS
+  LLM
+  VLM
+  PREDICTIVE
+}
+
+model AiUsageLog {
+  id            String   @id @default(cuid())
+  userId      String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId    String?
+  lesson        Lesson?   @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  featureType AiFeatureType
+  input       String?
+  output      String?
+  duration    Int?
+  success     Boolean      @default(true)
+  errorMessage String?
+  metadata    Json?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([featureType])
+  @@index([createdAt])
+}
+
+// =====================================================
+// INTERVENTIONS & INSIGHTS
+// =====================================================
+
+enum InterventionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Intervention {
+  id            String   @id @default(cuid())
+  studentId   String
+  student       User               @relation("InterventionStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  teacherId   String
+  teacher       User                @relation("InterventionTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  lessonId    String?
+  lesson        Lesson?             @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  type        String
+  title       String
+  description String
+  strategies  String?
+  status      InterventionStatus @default(PENDING)
+  priority    Int                @default(0)
+  aiGenerated Boolean           @default(false)
+  completedAt   DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([studentId])
+  @@index([teacherId])
+  @@index([status])
+  @@index([priority])
+}
+
+// =====================================================
+// FEEDBACK & EVALUATION
+// =====================================================
+
+enum FeedbackType {
+  SUS
+  INTERVIEW
+  OBSERVATION
+  SURVEY
+  GENERAL
+}
+
+model Feedback {
+  id            String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId    String?
+  lesson        Lesson?   @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  type        FeedbackType
+  rating      Int?
+  responses   Json?
+  comments    String?
+  feature     String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([type])
+}
+
+// =====================================================
+// COMMUNICATION
+// =====================================================
+
+model Message {
+  id            String   @id @default(cuid())
+  senderId      String
+  sender        User     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientId   String
+  recipient     User     @relation("MessageRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  subject       String?
+  content       String?
+  isRead        Boolean  @default(false)
+  readAt        DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([senderId])
+  @@index([recipientId])
+}
+
+// =====================================================
+// CACHED CONTENT (for offline access)
+// =====================================================
+
+model CachedContent {
+  id          String   @id @default(cuid())
+  userId      String
+  contentId   String?
+  contentType   String?
+  content     String?
+  expiresAt   DateTime
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// =====================================================
+// DATABASE SCHEMA COMPLETE
+// =====================================================
